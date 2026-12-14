@@ -1,0 +1,13 @@
+## Interface: 16001, 120105
+## Title: Field Kit
+## Notes: XP Rate, Gold Log and Not My Loot in one pack.
+## Author: Biralx
+## Version: @project-version@
+## X-Curse-Project-ID: 1873731
+## SavedVariables: FieldKitDB
+## SavedVariablesPerCharacter: FieldKitCharDB
+
+Core.lua
+XPRate.lua
+GoldLog.lua
+NotMyLoot.lua
