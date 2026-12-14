@@ -1,5 +1,14 @@
 # Field Kit Changelog
 
+## 1.6.1 (2026-12-14)
+
+No changes to how the addon works in game.
+
+- Releases are now built and uploaded automatically from the GitHub repo: https://github.com/Biralc/FieldKit
+- Added this changelog
+- Files are now tagged for both the Forever client (1.60.1) and Retail (12.1.5)
+- The in-game addon list shows the author as Biralx and the right version number
+
 ## 1.6.0 (2026-12-14)
 
 First public release on CurseForge.
