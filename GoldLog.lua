@@ -15,10 +15,11 @@ local Gold = ns.RegisterModule("gold", {
     charDefaults = { history = {} },
     help = {
         tips = {
-            "Right-click the panel: session history for this character (the last 500 sessions: date, time spent, gold start, ending gold, net change)",
+            "Right-click the panel: session history for this character grouped by day (the last 500 sessions)",
+            "Click a day in the history to see each session",
             "Hover a session in the history to see its start and end times and every hour's change",
             "Shift + Right-click: end this session, save it to the history and start a new one",
-            "AFK time is left out of gold/hour (see the options). Hover a session in the history to see it",
+            "AFK time is left out of gold/hour (see the options)",
             "-/+ button: compact or full view",
             "Drag to move; drag the bottom-right corner to resize",
             "A session is saved when you log out; /reload keeps it going",

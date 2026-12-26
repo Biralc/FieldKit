@@ -115,6 +115,15 @@ afkEvents:SetScript("OnEvent", function(_, event)
     end
 end)
 
+-- "Field Kit 1.7.0". The number comes from the TOC, which is filled in when a
+-- release is built. A working copy has no number yet, so it says "dev".
+local function TitleText()
+    local get = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+    local v = get and get(ADDON_NAME, "Version") or ""
+    v = v:match("^v?(%d.*)$") or "dev"
+    return "Field Kit |cff909090" .. v .. "|r"
+end
+
 -- Modules call this when their file loads; settings are attached on ADDON_LOADED.
 function ns.RegisterModule(key, mod)
     mod.key = key
@@ -881,7 +890,7 @@ function ns.ToggleOptionsWindow()
         optWin.store = ns.ui.optionsWindow
         local title = optWin:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("TOPLEFT", 12, -11)
-        title:SetText("Field Kit")
+        title:SetText(TitleText())
         local close = CreateFrame("Button", nil, optWin, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", -2, -2)
         close:SetScript("OnClick", function() optWin:Hide() end)
@@ -903,7 +912,7 @@ local function RegisterSettings()
     panel.name = "Field Kit"
     local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 16, -16)
-    title:SetText("Field Kit")
+    title:SetText(TitleText())
     local sub = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
     sub:SetText("Turn modules on or off and choose how the XP Rate and Gold Log windows look.")
@@ -1002,7 +1011,7 @@ local function CreateMinimapButton()
     mmb:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
     mmb:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:AddLine("Field Kit")
+        GameTooltip:AddLine(TitleText())
         GameTooltip:AddLine("Left-click: turn modules on or off", 1, 1, 1)
         GameTooltip:AddLine("Right-click: open in the game's AddOn settings", 1, 1, 1)
         GameTooltip:AddLine("Drag to move this button", 0.7, 0.7, 0.7)

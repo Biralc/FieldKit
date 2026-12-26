@@ -1,6 +1,6 @@
 # Field Kit Changelog
 
-## 1.7.0
+## 1.7.0 (2026-12-26)
 
 Two new modules, better leveling info and AFK tracking.
 
@@ -17,11 +17,14 @@ Two new modules, better leveling info and AFK tracking.
 - Fill in a sentence: "When I'm in Major Cities, every time, remind me to ..."
 - Choose any zone from a menu, and every time or just once
 - Checkboxes for repair, food and water, reagents, training and emptying your bags in major cities
+- Each character has its own list
 - A checklist pops up when you arrive, once per visit. It never opens in combat or on a flight path
 - `/wih` (or `/fk wih`)
 
 ### XP Rate
 - Choose which rows to show with the ... button. The window now starts with five: XP/hour (recent), time to level, quests to turn in, kills to level and this session. The compact view is unchanged
+- XP/hour (session), XP to level and Rested are now hidden until you turn them on
+- New optional rows: AFK, and This level, which shows your time on the level and the best time from your other characters
 - The XP bar shows how far your finished quests will take you
 - Kills to level replaces Gains to level and uses your average kill
 - Level splits: time and gold for each level, compared with your other characters (`/xpr levels`)
@@ -29,10 +32,12 @@ Two new modules, better leveling info and AFK tracking.
 ### XP Rate and Gold Log
 - AFK time is tracked and left out of XP/hour and gold/hour. Turn this off in the options
 - Session logs are grouped by day. Click a day to see each session
-- New AFK column in both logs, and levels gained in the XP log
+- New AFK column in both logs, and levels gained in the XP log. Sessions from before this update show "--"
 
 ### Other
 - A What's new window shows once after an update. `/fk new` opens it again
+- The options window, AddOns settings page and minimap button show which version you have
+- Updated for Retail patch 12.1.7
 
 ## 1.6.1 (2026-12-14)
 

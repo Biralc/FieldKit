@@ -14,7 +14,7 @@ local Wih = ns.RegisterModule("wih", {
         pop   = { point = { "CENTER", "CENTER", 0, 200 } }, -- the checklist
     },
     charDefaults = {
-        todo     = {}, -- { text, map = zone's map ID or nil for Major Cities, once = true for just once, done }
+        todo     = {}, -- { text, map = zone's map ID or nil for Major Cities, once = true for just once, done, fresh = true until you next arrive there }
         standing = { repair = true, food = true, reagents = false, train = false, bags = false },
         recent   = {}, -- map IDs of the last few zones picked
     },
@@ -29,7 +29,8 @@ local Wih = ns.RegisterModule("wih", {
         commands = {
             { "/wih",             "open the menu" },
             { "/wih here",        "show the checklist for where you are" },
-            { "/wih sell greens", "quick add: Major Cities, every time" },
+            { "/wih <note>",      "quick add: Major Cities, every time" },
+            { "/wih <zone>: <note>", "quick add for one zone, every time" },
         },
     },
 })
@@ -67,13 +68,14 @@ local function MapName(id)
     return info and info.name or nil
 end
 
-local CITY_MAPS = { -- used only if the client's own city check is missing
+-- The capitals (Retail IDs, then Forever's). The client's own city check is
+-- asked too, but it may not know every city.
+local CITY_MAPS = {
     [84] = true, [85] = true, [87] = true, [88] = true, [89] = true, [90] = true,
     [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true,
 }
 local function IsCity(id)
-    if C_Map.IsCityMap then return C_Map.IsCityMap(id) end
-    return CITY_MAPS[id] or false
+    return CITY_MAPS[id] or (C_Map.IsCityMap and C_Map.IsCityMap(id)) or false
 end
 
 -- Where the player is, from a cave or building out to its zone.
@@ -276,6 +278,7 @@ local function Submit()
         tinsert(cdb.todo, item)
     end
     item.text, item.map, item.once, item.done = text, newMap, newOnce, nil
+    item.fresh = not Belongs(item, here) or nil
     Remember(newMap)
     ResetSentence()
     RefreshMenu()
@@ -506,8 +509,9 @@ local function CheckPlace(silent)
     end
     tries = 0
 
-    local t, old, arrived = GetTime(), here, {}
+    local t, old, entered, arrived = GetTime(), here, {}, {}
     for p in pairs(now) do
+        if not old[p] then entered[p] = true end
         if not old[p] and (not left[p] or t - left[p] >= AWAY) then arrived[p] = true end
     end
     for p in pairs(old) do if not now[p] then left[p] = t end end
@@ -523,7 +527,10 @@ local function CheckPlace(silent)
         if Belongs(item, arrived) then
             if not item.once then item.done, justDone[item] = nil, nil end
             if not item.done then show = true end
+        elseif item.fresh and Belongs(item, entered) then
+            show = true -- added since you were last here, so a quick return still counts
         end
+        if Belongs(item, entered) then item.fresh = nil end
     end
     if show then pending = true; TryOpen() else RefreshPop() end
 end
@@ -533,6 +540,15 @@ QueueCheck = function(delay)
     if checkQueued then return end
     checkQueued = true
     C_Timer.After(delay or 1, function() checkQueued = false; CheckPlace() end)
+end
+
+-- After a portal the map can still show the old zone for a few seconds, and no
+-- second event comes when it catches up. So look again a bit later.
+local laterQueued = false
+local function QueueLater()
+    if laterQueued then return end
+    laterQueued = true
+    C_Timer.After(5, function() laterQueued = false; CheckPlace() end)
 end
 
 -- Reminders from the first version had a typed place and an "every" mark.
@@ -575,7 +591,7 @@ function Wih:IsOpen() return menu:IsShown() end
 
 local events = CreateFrame("Frame")
 for _, e in ipairs({
-    "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED_INDOORS", "PLAYER_REGEN_ENABLED",
+    "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_REGEN_ENABLED",
 }) do events:RegisterEvent(e) end
 events:SetScript("OnEvent", function(_, event, _, isReload)
     if not cdb then return end
@@ -587,6 +603,7 @@ events:SetScript("OnEvent", function(_, event, _, isReload)
         if isReload then CheckPlace(true) else QueueCheck(3) end
     elseif ns.IsEnabled("wih") then
         QueueCheck()
+        QueueLater()
     end
 end)
 
@@ -608,7 +625,9 @@ function Wih:Slash(msg)
     -- "tanaris: accept quest" works when the part before the colon is a zone.
     local place, rest = msg:match("^([^:|]+):%s*(.+)$")
     local map = place and FindZone(place)
-    tinsert(cdb.todo, { text = map and rest or msg, map = map })
+    local item = { text = map and rest or msg, map = map }
+    item.fresh = not Belongs(item, here) or nil
+    tinsert(cdb.todo, item)
     Remember(map)
     Print(format("%s, every time: %s", PlaceText(map), map and rest or msg))
     RefreshMenu()

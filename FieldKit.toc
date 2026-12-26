@@ -1,4 +1,4 @@
-## Interface: 16001, 120105
+## Interface: 16001, 120107
 ## Title: Field Kit
 ## Notes: XP Rate, Gold Log, Not My Loot, Naughty or Nice and While I'm Here in one pack.
 ## Author: Biralx

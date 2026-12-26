@@ -20,13 +20,13 @@ local XP = ns.RegisterModule("xp", {
     charDefaults = { history = {} },
     help = {
         tips = {
-            "Right-click the panel: session history for this character (the last 500 sessions that gained XP: date, length, total XP)",
+            "Right-click the panel: session history for this character grouped by day (the last 500 sessions that gained XP)",
+            "Click a day in the history to see each session. The Levels button shows time and gold for each level",
             "Shift + Right-click: end this session, save it to the history and start a new one",
             "The ... button: choose which rows the full view shows",
             "The lighter part of the XP bar is XP waiting in finished quests",
-            "AFK time is left out of the rates (see the options). Hover a session in the history to see it",
+            "AFK time is left out of the rates (see the options)",
             "Kills to level uses the average of your last 20 kills",
-            "Levels: time and gold for each level. Hover one to compare your other characters",
             "-/+ button: compact or full view",
             "Drag to move; drag the bottom-right corner to resize",
             "A session is saved when you log out; /reload keeps it going",
