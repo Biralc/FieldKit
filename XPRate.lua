@@ -11,6 +11,10 @@ local XP = ns.RegisterModule("xp", {
         shown   = true,
         compact = false,
         window  = 10, -- minutes used for the "recent" rate
+        rows    = {   -- which rows the full view shows
+            recent = true, ttl = true, quests = true, kills = true, session = true,
+            sessionRate = false, left = false, level = false, rested = false, afk = false,
+        },
         splits  = {}, -- [character] = { [level] = { t = seconds, g = copper, part = true if not seen from the start } }
     },
     charDefaults = { history = {} },
@@ -18,6 +22,7 @@ local XP = ns.RegisterModule("xp", {
         tips = {
             "Right-click the panel: session history for this character (the last 500 sessions that gained XP: date, length, total XP)",
             "Shift + Right-click: end this session, save it to the history and start a new one",
+            "The ... button: choose which rows the full view shows",
             "The lighter part of the XP bar is XP waiting in finished quests",
             "AFK time is left out of the rates (see the options). Hover a session in the history to see it",
             "Kills to level uses the average of your last 20 kills",
@@ -29,6 +34,7 @@ local XP = ns.RegisterModule("xp", {
         commands = {
             { "/xpr",                "show or hide the panel" },
             { "/xpr compact | full", "switch the view" },
+            { "/xpr rows",           "choose which rows to show" },
             { "/xpr log",            "open the session history" },
             { "/xpr levels",         "time and gold for each level" },
             { "/xpr reset",          "end this session and start a new one" },
@@ -69,7 +75,7 @@ local function XPDisabled()
 end
 
 local function NewSession()
-    session = { start = GetTime(), date = time(), gained = 0, gains = {}, afkStart = ns.AfkClock() }
+    session = { start = GetTime(), date = time(), gained = 0, gains = {}, levels = 0, afkStart = ns.AfkClock() }
 end
 
 local function SessionAfk(s) return ns.AfkClock() - (s.afkStart or ns.AfkClock()) end
@@ -88,7 +94,8 @@ local function Archive(s)
     table.insert(hist, 1, {
         date   = s.date or (time() - s.length),
         length = s.length,
-        afk    = s.afk and s.afk >= 1 and floor(s.afk) or nil,
+        afk    = floor(s.afk or 0),
+        levels = s.levels,
         xp     = s.gained,
     })
     while #hist > MAX_HISTORY do table.remove(hist) end
@@ -287,37 +294,40 @@ bar:SetFrameLevel(ghost:GetFrameLevel() + 1)
 local barText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 barText:SetPoint("CENTER", 0, 0)
 
-local rows, rowY = {}, -18
-local function AddRow(key, label)
-    local v, l = ns.AddRow(full, rowY, label)
-    rows[key] = v
-    rowY = rowY - 14
-    return l
-end
+-- Every row there is, in order. db.rows says which ones show.
+local ROWS = {
+    { "recent",      "XP/hour (recent)" },
+    { "sessionRate", "XP/hour (session)" },
+    { "ttl",         "Time to level" },
+    { "left",        "XP to level" },
+    { "quests",      "Quests to turn in" },
+    { "kills",       "Kills to level" },
+    { "level",       "This level" },
+    { "rested",      "Rested" },
+    { "session",     "This session" },
+    { "afk",         "AFK" },
+}
+local rows, labels = {}, {}
+for _, r in ipairs(ROWS) do rows[r[1]], labels[r[1]] = ns.AddRow(full, 0, r[2]) end
 
-local recentLabel = AddRow("recent", "XP/hour (recent)")
-AddRow("sessionRate", "XP/hour (session)")
-AddRow("ttl",         "Time to level")
-AddRow("left",        "XP to level")
-AddRow("quests",      "Quests to turn in")
-AddRow("kills",       "Kills to level")
-AddRow("rested",      "Rested")
-AddRow("session",     "This session")
-local FULL_H = -rowY + 6
-local afkLabel = AddRow("afk", "AFK") -- shown only once there is some
-full:SetHeight(FULL_H)
-
--- Show or hide the AFK row, and refit the window when that changes.
-local function ShowAfk(seconds)
-    local on = seconds >= 1
-    rows.afk:SetText(on and FormatTime(seconds) or "")
-    afkLabel:SetShown(on)
-    local height = FULL_H + (on and 14 or 0)
-    if height ~= floor(full:GetHeight() + 0.5) then
-        full:SetHeight(height)
-        ns.FitAll()
+-- Stack the chosen rows and size the view to fit them.
+local function PlaceRows()
+    local y = -18
+    for _, r in ipairs(ROWS) do
+        local key = r[1]
+        local on = db.rows[key] and true or false
+        rows[key]:SetShown(on)
+        labels[key]:SetShown(on)
+        if on then
+            labels[key]:ClearAllPoints(); labels[key]:SetPoint("TOPLEFT", 10, y)
+            rows[key]:ClearAllPoints();   rows[key]:SetPoint("TOPRIGHT", -10, y)
+            y = y - 14
+        end
     end
+    full:SetHeight(-y + 6)
 end
+
+local function AfkText(seconds) return seconds >= 1 and FormatTime(seconds) or "none" end
 
 ---------------------------------------------------------------------------
 -- Compact view: XP gained / XP per hour / XP per hour over the session
@@ -359,7 +369,7 @@ local function Refresh()
         barText:SetText("No XP to gain")
         for _, v in pairs(rows) do v:SetText("--") end
         rows.session:SetText(Commas(session.gained) .. " XP")
-        ShowAfk(SessionAfk(session))
+        rows.afk:SetText(AfkText(SessionAfk(session)))
         cGained:SetText(Commas(session.gained))
         cRate:SetText("--"); cSession:SetText("--")
         return
@@ -393,7 +403,7 @@ local function Refresh()
     ghost:SetValue(questXP > 0 and min(cur + questXP, maxXP) or 0)
     barText:SetText(format("Level %d  -  %.1f%%", UnitLevel("player"), cur / maxXP * 100))
 
-    recentLabel:SetText(format("XP/hour (last %dm)", db.window))
+    labels.recent:SetText(format("XP/hour (last %dm)", db.window))
     rows.recent:SetText(Commas(recentRate))
     rows.sessionRate:SetText(Commas(sessRate))
     rows.ttl:SetText(rate > 0 and FormatTime(left / rate * 3600) or "--")
@@ -413,7 +423,16 @@ local function Refresh()
     local rested = GetXPExhaustion and GetXPExhaustion() or nil
     rows.rested:SetText(rested and rested > 0 and format("%s (%.0f%%)", Commas(rested), rested / maxXP * 100) or "none")
     rows.session:SetText(format("+%s in %s", Commas(session.gained), FormatTime(elapsed)))
-    ShowAfk(afk)
+    rows.afk:SetText(AfkText(afk))
+
+    local s = cdb.split
+    if s and splitBase then
+        local text = FormatTime(s.t + ns.ActiveClock() - splitBase)
+        local best = BestOther(s.level)
+        if s.part then text = text .. " (partial)"
+        elseif best then text = format("%s (best %s)", text, FormatTime(best.t)) end
+        rows.level:SetText(text)
+    end
 end
 
 function XP:Refresh() Refresh() end
@@ -422,6 +441,43 @@ local function SetShown(show)
     db.shown = show
     ns.Layout()
     ns.RefreshOptions()
+end
+
+---------------------------------------------------------------------------
+-- Choose which rows the full view shows. Compact view is always the same.
+---------------------------------------------------------------------------
+XP.setupTip = "Choose which rows to show"
+
+local setup
+function XP:OpenSetup()
+    if not setup then
+        setup = ns.CreatePanel("FieldKitXPSetup", 200, 44 + #ROWS * 22)
+        setup:SetFrameStrata("DIALOG")
+        setup:SetPoint("CENTER", 0, 60)
+        if UISpecialFrames then table.insert(UISpecialFrames, "FieldKitXPSetup") end -- Esc closes it
+        local title = setup:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        title:SetPoint("TOPLEFT", 12, -11)
+        title:SetText("XP Rate rows")
+        local close = CreateFrame("Button", nil, setup, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", -2, -2)
+        close:SetScript("OnClick", function() setup:Hide() end)
+        for i, r in ipairs(ROWS) do
+            local cb = CreateFrame("CheckButton", nil, setup, "UICheckButtonTemplate")
+            cb:SetSize(22, 22)
+            cb:SetPoint("TOPLEFT", 10, -32 - (i - 1) * 22)
+            local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            fs:SetPoint("LEFT", cb, "RIGHT", 2, 1)
+            fs:SetText(r[2])
+            cb:SetChecked(db.rows[r[1]] and true or false)
+            cb:SetScript("OnClick", function(self)
+                db.rows[r[1]] = self:GetChecked() and true or false
+                PlaceRows()
+                ns.FitAll()
+                Refresh()
+            end)
+        end
+    end
+    setup:SetShown(not setup:IsShown())
 end
 
 ---------------------------------------------------------------------------
@@ -460,14 +516,14 @@ end
 ---------------------------------------------------------------------------
 -- Session log window
 ---------------------------------------------------------------------------
-local logFrame = ns.CreatePanel("FieldKitXPLogFrame", 370, 300)
+local logFrame = ns.CreatePanel("FieldKitXPLogFrame", 430, 300)
 logFrame:SetFrameStrata("HIGH")
 logFrame:SetToplevel(true)
 logFrame:SetResizable(true)
 if logFrame.SetResizeBounds then
-    logFrame:SetResizeBounds(350, 140, 700, 900)
+    logFrame:SetResizeBounds(410, 140, 700, 900)
 elseif logFrame.SetMinResize then
-    logFrame:SetMinResize(350, 140); logFrame:SetMaxResize(700, 900)
+    logFrame:SetMinResize(410, 140); logFrame:SetMaxResize(700, 900)
 end
 
 local logTitle = logFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -501,13 +557,16 @@ logSwitch:SetScript("OnClick", function()
     RefreshLog()
 end)
 
--- Column headers
+-- Columns for each view: titles and right edges (fractions of the width).
+-- The first column is left-aligned.
+local VIEWS = {
+    sessions = { titles = { "Date", "Length", "AFK", "Levels", "Total XP" }, edges = { 0, 0.52, 0.68, 0.81, 1 } },
+    levels   = { titles = { "Level", "Time", "Gold" }, edges = { 0, 0.60, 1 } },
+}
+local NUM_COLS = 5
+local openDays = {}
 local headers = {}
-for i, text in ipairs({ "Date", "Length", "Total XP" }) do
-    local h = logFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    h:SetText(text)
-    headers[i] = h
-end
+for i = 1, NUM_COLS do headers[i] = logFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall") end
 
 local logScroll = CreateFrame("ScrollFrame", "FieldKitXPLogScroll", logFrame, "UIPanelScrollFrameTemplate")
 logScroll:SetPoint("TOPLEFT", 10, -50)
@@ -539,20 +598,26 @@ logFrame:SetScript("OnSizeChanged", function() if RefreshLog then RefreshLog() e
 local logRows = {}
 local function GetLogRow(i)
     if logRows[i] then return logRows[i] end
-    local r = CreateFrame("Frame", nil, logContent)
+    local r = CreateFrame("Button", nil, logContent)
     r:SetHeight(18)
-    r:EnableMouse(true)
+    r:SetScript("OnClick", function(self)
+        if not self.day then return end
+        openDays[self.day] = not openDays[self.day] or nil
+        GameTooltip:Hide()
+        RefreshLog()
+    end)
     r:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if not self.level then
             local e = self.entry
             local afk = e.afk or 0
             local skip = ns.ui.skipAfk and afk or 0
-            GameTooltip:AddLine(e.current and "Current session" or "XP session")
+            GameTooltip:AddLine(self.day and (e.count .. " sessions") or e.current and "Current session" or "XP session")
             GameTooltip:AddDoubleLine("Length", FormatTime(e.length), 0.8, 0.8, 0.8, 1, 1, 1)
             if afk >= 1 then GameTooltip:AddDoubleLine("AFK", FormatTime(afk), 0.8, 0.8, 0.8, 1, 1, 1) end
             GameTooltip:AddDoubleLine("Total XP", Commas(e.xp), 0.8, 0.8, 0.8, 1, 1, 1)
             GameTooltip:AddDoubleLine("XP/hour", Commas(e.xp / max(e.length - skip, 60) * 3600), 0.8, 0.8, 0.8, 1, 1, 1)
+            if self.day then GameTooltip:AddLine("Click to show or hide each session", 0.7, 0.7, 0.7) end
             GameTooltip:Show()
             return
         end
@@ -570,80 +635,112 @@ local function GetLogRow(i)
     r.bg = r:CreateTexture(nil, "BACKGROUND")
     r.bg:SetAllPoints()
     r.bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.03 or 0.07)
-    r.date = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.date:SetJustifyH("LEFT")
-    r.len = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.len:SetJustifyH("RIGHT")
-    r.xp = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.xp:SetJustifyH("RIGHT")
+    r.cells = {}
+    for c = 1, NUM_COLS do
+        r.cells[c] = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.cells[c]:SetJustifyH(c == 1 and "LEFT" or "RIGHT")
+    end
     logRows[i] = r
     return r
 end
 
-local function FormatDate(t)
-    return date("%b %d %Y  %H:%M", t)
+-- Totals for a day. Sessions saved before levels were tracked show "--".
+local function SumDay(items)
+    local t = { length = 0, xp = 0 }
+    for _, h in ipairs(items) do
+        t.length, t.xp = t.length + h.length, t.xp + h.xp
+        if h.afk then t.afk = (t.afk or 0) + h.afk end
+        if h.levels then t.levels = (t.levels or 0) + h.levels end
+    end
+    return t
+end
+
+local function LevelRows()
+    local list = {}
+    local s = cdb.split
+    if s and splitBase and not XPDisabled() then
+        list[1] = { current = true, level = s.level, part = s.part,
+            t = s.t + ns.ActiveClock() - splitBase, g = (GetMoney() or s.gold) - s.gold }
+    end
+    local done = {}
+    for level, d in pairs(MySplits()) do done[#done + 1] = { level = level, t = d.t, g = d.g, part = d.part } end
+    table.sort(done, function(a, b) return a.level > b.level end)
+    for _, d in ipairs(done) do list[#list + 1] = d end
+
+    local out = {}
+    for i, h in ipairs(list) do
+        out[i] = {
+            session = h,
+            cells = {
+                (h.current and "|cff40ff40Now|r  " or "") .. "Level " .. h.level .. (h.part and " |cff909090(partial)|r" or ""),
+                FormatTime(h.t), ns.SignedCoins(h.g),
+            },
+        }
+    end
+    return out
+end
+
+local function SessionRows()
+    local list = {}
+    if session and session.gained > 0 then
+        list[1] = { current = true, date = session.date, length = GetTime() - session.start,
+            afk = SessionAfk(session), levels = session.levels, xp = session.gained }
+    end
+    for _, h in ipairs(cdb.history) do list[#list + 1] = h end
+    local out = ns.GroupByDay(list, openDays, SumDay)
+    for _, row in ipairs(out) do
+        local h = row.session
+        row.cells = {
+            ns.SessionDateText(row), FormatTime(h.length), h.afk and FormatTime(h.afk) or "--",
+            h.levels and (h.levels > 0 and "+" .. h.levels or "0") or "--", Commas(h.xp),
+        }
+    end
+    return out
 end
 
 RefreshLog = function()
     if not logFrame:IsShown() or not cdb then return end
-    local W = math.max(floor(logScroll:GetWidth()), 200)
+    local W = max(floor(logScroll:GetWidth()), 200)
     logContent:SetWidth(W)
-    local lenRight = floor(W * 0.70)
-
-    headers[1]:ClearAllPoints(); headers[1]:SetPoint("TOPLEFT", logFrame, "TOPLEFT", 16, -34)
-    headers[2]:ClearAllPoints(); headers[2]:SetPoint("TOPRIGHT", logFrame, "TOPLEFT", 10 + lenRight - 4, -34)
-    headers[3]:ClearAllPoints(); headers[3]:SetPoint("TOPRIGHT", logFrame, "TOPLEFT", 10 + W - 6, -34)
 
     local levels = logMode == "levels"
+    local view = VIEWS[levels and "levels" or "sessions"]
     logTitle:SetText(levels and "Level Splits" or "XP Session Log")
     logSwitch:SetText(levels and "Sessions" or "Levels")
     logClear:SetShown(not levels)
-    headers[1]:SetText(levels and "Level" or "Date")
-    headers[2]:SetText(levels and "Time" or "Length")
-    headers[3]:SetText(levels and "Gold" or "Total XP")
     logEmpty:SetText(levels and "No levels finished yet.\nEach level is saved when you reach the next one." or EMPTY_SESSIONS)
 
-    -- The session (or level) in progress goes first, in green.
-    local list = {}
-    if levels then
-        local s = cdb.split
-        if s and splitBase and not XPDisabled() then
-            list[1] = { current = true, level = s.level, part = s.part,
-                t = s.t + ns.ActiveClock() - splitBase, g = (GetMoney() or s.gold) - s.gold }
+    headers[1]:ClearAllPoints()
+    headers[1]:SetPoint("TOPLEFT", logFrame, "TOPLEFT", 16, -34)
+    for c = 1, NUM_COLS do
+        headers[c]:SetText(view.titles[c] or "")
+        if c > 1 and view.edges[c] then
+            headers[c]:ClearAllPoints()
+            headers[c]:SetPoint("TOPRIGHT", logFrame, "TOPLEFT", 10 + floor(W * view.edges[c]) - 6, -34)
         end
-        local done = {}
-        for level, d in pairs(MySplits()) do done[#done + 1] = { level = level, t = d.t, g = d.g, part = d.part } end
-        table.sort(done, function(a, b) return a.level > b.level end)
-        for _, d in ipairs(done) do list[#list + 1] = d end
-    elseif session and session.gained > 0 then
-        list[1] = { current = true, date = session.date, length = GetTime() - session.start, afk = SessionAfk(session), xp = session.gained }
-    end
-    if not levels then
-        for _, h in ipairs(cdb.history) do list[#list + 1] = h end
     end
 
-    for i, h in ipairs(list) do
+    local list = levels and LevelRows() or SessionRows()
+    for i, row in ipairs(list) do
         local r = GetLogRow(i)
         r:SetWidth(W)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", logContent, "TOPLEFT", 0, -(i - 1) * 18)
-        r.date:ClearAllPoints(); r.date:SetPoint("LEFT", r, "LEFT", 6, 0)
-        r.len:ClearAllPoints();  r.len:SetPoint("RIGHT", r, "LEFT", lenRight - 4, 0)
-        r.xp:ClearAllPoints();   r.xp:SetPoint("RIGHT", r, "RIGHT", -6, 0)
-        r.level, r.entry = h.level, h
-        if levels then
-            r.date:SetText((h.current and "|cff40ff40Now|r  " or "") .. "Level " .. h.level .. (h.part and " |cff909090(partial)|r" or ""))
-            r.len:SetText(FormatTime(h.t))
-            r.xp:SetText(ns.SignedCoins(h.g))
-        else
-        r.date:SetText(h.current and ("|cff40ff40Now|r  " .. date("%H:%M", h.date) .. " start") or FormatDate(h.date))
-        r.len:SetText(FormatTime(h.length))
-        r.xp:SetText(Commas(h.xp))
+        r.level, r.entry, r.day = row.session.level, row.session, row.day
+        for c = 1, NUM_COLS do
+            local cell = r.cells[c]
+            cell:SetText(row.cells[c] or "")
+            cell:ClearAllPoints()
+            if c == 1 then
+                cell:SetPoint("LEFT", r, "LEFT", 6, 0)
+            else
+                cell:SetPoint("RIGHT", r, "LEFT", floor(W * (view.edges[c] or 1)) - 6, 0)
+            end
         end
         r:Show()
     end
     for i = #list + 1, #logRows do logRows[i]:Hide() end
-    logContent:SetHeight(math.max(#list * 18, 1))
+    logContent:SetHeight(max(#list * 18, 1))
     logEmpty:SetShown(#list == 0)
     local n = #cdb.history
     logCount:SetText(levels and "" or n == 1 and "1 session" or (n .. " sessions"))
@@ -662,9 +759,10 @@ C_Timer.NewTicker(5, function() if logFrame:IsShown() then RefreshLog() end end)
 
 function XP:OnLoad()
     db, cdb = self.db, self.cdb
+    PlaceRows()
     db.log = db.log or { point = { "CENTER", "CENTER", -300, 0 } }
     logFrame.store = db.log
-    if db.log.size then logFrame:SetSize(max(db.log.size[1], 350), db.log.size[2]) end
+    if db.log.size then logFrame:SetSize(max(db.log.size[1], 410), db.log.size[2]) end
     ns.RestorePosition(logFrame, db.log)
 
     -- Carry over where the old XP panel was.
@@ -691,6 +789,7 @@ function XP:OnDisable()
     PauseSplit()
     if cdb.split then cdb.split.part = true end
     logFrame:Hide()
+    if setup then setup:Hide() end
 end
 
 -- Turned on: start a fresh session and show the panel.
@@ -739,6 +838,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
             if isReload and saved and saved.start and saved.start <= GetTime() then
                 session = saved
                 session.gains = session.gains or {}
+                session.levels = session.levels or 0
                 session.date = session.date or time()
                 session.afkStart = session.afkStart or ns.AfkClock()
             else
@@ -757,6 +857,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         if arg1 == nil or arg1 == "player" then OnXPChanged() end
     elseif event == "PLAYER_LEVEL_UP" then
         if session then
+            session.levels = (session.levels or 0) + 1
             FinishLevel()
             StartSplit()
             cdb.split.level = tonumber(arg1) or cdb.split.level -- UnitLevel can lag behind
@@ -806,6 +907,8 @@ function XP:Slash(msg)
     elseif cmd == "log" then
         logMode = "sessions"
         ToggleLog()
+    elseif cmd == "rows" then
+        self:OpenSetup()
     elseif cmd == "levels" then
         logMode = "levels"
         if logFrame:IsShown() then RefreshLog() else ToggleLog() end

@@ -194,6 +194,48 @@ function ns.AddRow(frame, y, label)
     return v, l
 end
 
+-- Session logs: put the sessions of a day under one row. Takes sessions
+-- newest first; returns rows to show. A day with one session stays a plain row.
+-- open: [day] = true for days that are opened. sum(items) returns the day's totals.
+function ns.GroupByDay(list, open, sum)
+    local days, order = {}, {}
+    for _, h in ipairs(list) do
+        local day = date("%Y-%m-%d", h.date) -- the day it started
+        if not days[day] then
+            days[day] = {}
+            order[#order + 1] = day
+        end
+        table.insert(days[day], h)
+    end
+    local out = {}
+    for _, day in ipairs(order) do
+        local items = days[day]
+        if #items == 1 then
+            out[#out + 1] = { session = items[1] }
+        else
+            local total = sum(items)
+            total.date, total.count = items[1].date, #items
+            out[#out + 1] = { session = total, day = day, open = open[day] }
+            if open[day] then
+                for _, h in ipairs(items) do out[#out + 1] = { session = h, inDay = true } end
+            end
+        end
+    end
+    return out
+end
+
+function ns.SessionDateText(row)
+    local h = row.session
+    if row.day then
+        return format("|cffffd100%s|r  %s |cff909090(%d sessions)|r", row.open and "-" or "+", date("%b %d", h.date), h.count)
+    elseif h.current then
+        return (row.inDay and "      " or "") .. "|cff40ff40Now|r  " .. date("%H:%M", h.date)
+    elseif row.inDay then
+        return "      " .. date("%H:%M", h.date)
+    end
+    return date("%b %d %Y  %H:%M", h.date)
+end
+
 ---------------------------------------------------------------------------
 -- Module on/off
 ---------------------------------------------------------------------------
@@ -394,6 +436,15 @@ local function CreateHost(id)
         ns.RefreshOptions()
     end)
 
+    -- Opens the module's own settings, for modules that have some.
+    h.setupBtn = SmallButton(h, 20)
+    h.setupBtn:SetText("...")
+    h.setupBtn:SetPoint("RIGHT", h.modeBtn, "LEFT", -2, 0)
+    h.setupBtn:SetScript("OnClick", function()
+        local m = h.shownMods and h.shownMods[1]
+        if m and m.OpenSetup then m:OpenSetup() end
+    end)
+
     -- Drag the bottom-right corner to make the whole window bigger or smaller.
     local grip = CreateFrame("Button", nil, h)
     grip:SetSize(14, 14)
@@ -507,6 +558,8 @@ Fit = function(h)
     else
         h.splitBtn:Hide()
     end
+    h.setupBtn.tip = shown[1].setupTip
+    h.setupBtn:SetShown(shown[1].OpenSetup ~= nil and not compactNow)
     h.modeBtn:ClearAllPoints()
     if h.splitBtn:IsShown() then
         h.modeBtn:SetPoint("RIGHT", h.splitBtn, "LEFT", -2, 0)
@@ -687,6 +740,12 @@ local OPTIONS = {
     ModuleOption("non",  "Naughty or Nice"),
     ModuleOption("wih",  "While I'm Here"),
     { header = "XP Rate and Gold Log" },
+    {
+        choice = true,
+        label = "XP Rate rows",
+        text = function() return "Choose" end,
+        next = function() local m = ns.GetModule("xp"); if m and ns.IsEnabled("xp") then m:OpenSetup() end end,
+    },
     CompactOption("xp",   "Compact XP Rate"),
     CompactOption("gold", "Compact Gold Log"),
     {

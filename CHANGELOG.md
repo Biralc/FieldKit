@@ -14,19 +14,22 @@ Two new modules, better leveling info and AFK tracking.
 - `/non` or `/naughty` (or `/fk non`)
 
 ### New: While I'm Here
-- A to-do list that pops up when you reach a city or zone: `/wih sell greens` or `/wih tanaris: accept quest`
-- Items can come back every visit: `/wih every buy arrows`
-- Major cities also remind you about repairs, full bags, low stock (`/wih stock 20 [item]`) and training
-- Never opens in combat, on a flight path or when there is nothing to show
+- Fill in a sentence: "When I'm in Major Cities, every time, remind me to ..."
+- Choose any zone from a menu, and every time or just once
+- Checkboxes for repair, food and water, reagents, training and emptying your bags in major cities
+- A checklist pops up when you arrive, once per visit. It never opens in combat or on a flight path
+- `/wih` (or `/fk wih`)
 
 ### XP Rate
+- Choose which rows to show with the ... button. The window now starts with five: XP/hour (recent), time to level, quests to turn in, kills to level and this session. The compact view is unchanged
 - The XP bar shows how far your finished quests will take you
 - Kills to level replaces Gains to level and uses your average kill
 - Level splits: time and gold for each level, compared with your other characters (`/xpr levels`)
 
 ### XP Rate and Gold Log
 - AFK time is tracked and left out of XP/hour and gold/hour. Turn this off in the options
-- Hover a session in the history to see its AFK time
+- Session logs are grouped by day. Click a day to see each session
+- New AFK column in both logs, and levels gained in the XP log
 
 ### Other
 - A What's new window shows once after an update. `/fk new` opens it again

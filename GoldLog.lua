@@ -147,7 +147,7 @@ local function Archive(s)
     table.insert(hist, 1, {
         date      = s.date or (time() - s.length),
         length    = s.length,
-        afk       = s.afk and s.afk >= 1 and floor(s.afk) or nil,
+        afk       = floor(s.afk or 0),
         startGold = s.startGold,
         endGold   = s.gold or s.startGold,
         hours     = changes,
@@ -300,14 +300,14 @@ end
 ---------------------------------------------------------------------------
 -- Session log window
 ---------------------------------------------------------------------------
-local logFrame = ns.CreatePanel("FieldKitGoldLogFrame", 480, 300)
+local logFrame = ns.CreatePanel("FieldKitGoldLogFrame", 600, 300)
 logFrame:SetFrameStrata("HIGH")
 logFrame:SetToplevel(true)
 logFrame:SetResizable(true)
 if logFrame.SetResizeBounds then
-    logFrame:SetResizeBounds(400, 140, 900, 900)
+    logFrame:SetResizeBounds(560, 140, 900, 900)
 elseif logFrame.SetMinResize then
-    logFrame:SetMinResize(400, 140); logFrame:SetMaxResize(900, 900)
+    logFrame:SetMinResize(560, 140); logFrame:SetMaxResize(900, 900)
 end
 
 local logTitle = logFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -332,10 +332,11 @@ logClear:SetPoint("RIGHT", logClose, "LEFT", -2, 0)
 logClear:SetText("Clear")
 logClear:SetScript("OnClick", function() StaticPopup_Show("FIELDKIT_CLEAR_GOLDLOG") end)
 
--- Columns: Date | Time spent | Gold start | Ending gold | Net change
-local COLS = { 0, 0.40, 0.60, 0.80, 1 } -- right edges (fractions of width); first is left-aligned
+-- Columns: Date | Time spent | AFK | Gold start | Ending gold | Net change
+local COLS = { 0, 0.36, 0.46, 0.64, 0.82, 1 } -- right edges (fractions of width); first is left-aligned
+local openDays = {}
 local headers = {}
-for i, text in ipairs({ "Date", "Time spent", "Gold start", "Ending gold", "Net change" }) do
+for i, text in ipairs({ "Date", "Time spent", "AFK", "Gold start", "Ending gold", "Net change" }) do
     local h = logFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     h:SetText(text)
     headers[i] = h
@@ -397,9 +398,14 @@ end
 local logRows = {}
 local function GetLogRow(i)
     if logRows[i] then return logRows[i] end
-    local r = CreateFrame("Frame", nil, logContent)
+    local r = CreateFrame("Button", nil, logContent)
     r:SetHeight(18)
-    r:EnableMouse(true)
+    r:SetScript("OnClick", function(self)
+        if not self.day then return end
+        openDays[self.day] = not openDays[self.day] or nil
+        GameTooltip:Hide()
+        RefreshLog()
+    end)
     r.bg = r:CreateTexture(nil, "BACKGROUND")
     r.bg:SetAllPoints()
     r.shade = i % 2 == 0 and 0.03 or 0.07
@@ -412,7 +418,14 @@ local function GetLogRow(i)
     end
     r:SetScript("OnEnter", function(self)
         self.bg:SetColorTexture(1, 1, 1, 0.12)
-        if self.entry then ShowEntryTooltip(self, self.entry) end
+        if self.day then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(self.entry.count .. " sessions")
+            GameTooltip:AddLine("Click to show or hide each session", 0.7, 0.7, 0.7)
+            GameTooltip:Show()
+        elseif self.entry then
+            ShowEntryTooltip(self, self.entry)
+        end
     end)
     r:SetScript("OnLeave", function(self)
         self.bg:SetColorTexture(1, 1, 1, self.shade)
@@ -420,6 +433,16 @@ local function GetLogRow(i)
     end)
     logRows[i] = r
     return r
+end
+
+-- Totals for a day: from the first session's start to the last one's end.
+local function SumDay(items) -- newest first
+    local t = { length = 0, net = 0, startGold = items[#items].startGold, endGold = items[1].endGold }
+    for _, h in ipairs(items) do
+        t.length, t.net = t.length + h.length, t.net + h.endGold - h.startGold
+        if h.afk then t.afk = (t.afk or 0) + h.afk end
+    end
+    return t
 end
 
 RefreshLog = function()
@@ -447,9 +470,10 @@ RefreshLog = function()
     end
     for _, h in ipairs(cdb.history) do list[#list + 1] = h end
 
-    for i, h in ipairs(list) do
-        local r = GetLogRow(i)
-        r.entry = h
+    list = ns.GroupByDay(list, openDays, SumDay)
+    for i, row in ipairs(list) do
+        local r, h = GetLogRow(i), row.session
+        r.entry, r.day = h, row.day
         r:SetWidth(W)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", logContent, "TOPLEFT", 0, -(i - 1) * 18)
@@ -459,12 +483,12 @@ RefreshLog = function()
             cells[c]:ClearAllPoints()
             cells[c]:SetPoint("RIGHT", r, "LEFT", floor(W * COLS[c]) - 6, 0)
         end
-        cells[1]:SetText(h.current and ("|cff40ff40Now|r  " .. date("%H:%M", h.date) .. " start")
-            or date("%b %d %Y  %H:%M", h.date))
+        cells[1]:SetText(ns.SessionDateText(row))
         cells[2]:SetText(FormatTime(h.length))
-        cells[3]:SetText(Coins(h.startGold))
-        cells[4]:SetText(Coins(h.endGold))
-        cells[5]:SetText(Signed(h.endGold - h.startGold))
+        cells[3]:SetText(h.afk and FormatTime(h.afk) or "--")
+        cells[4]:SetText(Coins(h.startGold))
+        cells[5]:SetText(Coins(h.endGold))
+        cells[6]:SetText(Signed(h.net or h.endGold - h.startGold))
         r:Show()
     end
     for i = #list + 1, #logRows do logRows[i]:Hide() end
@@ -489,7 +513,7 @@ function Gold:OnLoad()
     db, cdb = self.db, self.cdb
     db.log = db.log or { point = { "CENTER", "CENTER", -300, -100 } }
     logFrame.store = db.log
-    if db.log.size then logFrame:SetSize(db.log.size[1], db.log.size[2]) end
+    if db.log.size then logFrame:SetSize(max(db.log.size[1], 560), db.log.size[2]) end
     ns.RestorePosition(logFrame, db.log)
 
     -- Carry over where the old Gold panel was.

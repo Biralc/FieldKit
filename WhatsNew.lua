@@ -6,11 +6,11 @@ local _, ns = ...
 local NEWS = {
     version = "1.7.0",
     { "Naughty or Nice", "Right-click a player to tag them and say why. You'll see the tag in their tooltip, a face when you target them, and a note when they join your group." },
-    { "While I'm Here", "Keep a to-do list for your next city or zone. It pops up when you get there, with repair, bag, stock and training reminders in cities. Try /wih sell greens" },
-    { "XP Rate: quest turn-ins", "The XP bar shows how far your finished quests will take you." },
-    { "XP Rate: kills to level", "Now based on your average kill, so a quest turn-in doesn't throw it off." },
+    { "While I'm Here", "Fill in a sentence: where, how often, and what to remind you about. A checklist pops up when you arrive. Type /wih to start." },
+    { "XP Rate: pick your rows", "The window now starts with five rows. Click the ... button at the top to bring back the others or hide more." },
+    { "XP Rate: better leveling info", "The XP bar shows XP waiting in finished quests, and kills to level uses your average kill." },
     { "AFK time", "XP Rate and Gold Log track it and leave it out of your hourly rates. You can turn that off in the options." },
-    { "XP Rate: level splits", "Time and gold for every level, compared with your other characters. Type /xpr levels" },
+    { "Session logs", "Sessions are grouped by day, with AFK time and levels gained. The Levels button shows time and gold for every level." },
 }
 
 local win
