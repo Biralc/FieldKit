@@ -1,6 +1,10 @@
 name: Release
 
-# Runs when you push a tag, e.g. git tag v1.6.1 && git push --tags
+# Runs when you push a tag. The tag decides which game it's for and the release type:
+#   v1.7.0               Forever, release
+#   v1.7.0-beta1         Forever, beta
+#   v1.7.0-retail        Retail, release
+#   v1.7.0-retail-beta1  Retail, beta
 on:
   push:
     tags:
@@ -19,3 +23,5 @@ jobs:
         with:
           fetch-depth: 0
       - uses: BigWigsMods/packager@v2
+        with:
+          args: ${{ contains(github.ref_name, 'retail') && '-g retail' || '-g forever' }}
