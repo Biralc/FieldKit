@@ -19,6 +19,7 @@ local Loot = ns.RegisterModule("loot", {
         tips = {
             "Logs every group loot roll for this character (the last 200 items): who picked Need, Greed or Pass, their rolls and the winner",
             "Hover an item for its tooltip; Shift-click links it in chat, Ctrl-click previews it",
+            "Right-click an item to mark one of its rollers naughty or nice",
             "Compact / Detailed button: one line per item, or the full roll breakdown",
             "Can open by itself when a loot roll starts (see the options)",
         },
@@ -195,8 +196,10 @@ local function GetPlayer(e, name)
     end
     local p = e.players[name]
     if not p then
-        local _, class = UnitClass(name)
-        p = { class = class }
+        -- Keep the full name while the player is still in the group.
+        local full, unit = ns.ResolveName(name)
+        local _, class = UnitClass(unit or name)
+        p = { class = class, full = full }
         e.players[name] = p
         tinsert(e.order, name)
     end
@@ -382,6 +385,31 @@ local function CompactText(e)
     return table.concat(parts, ", ")
 end
 
+local DID = {
+    Need = "Needed on %s", Greed = "Rolled greed on %s", Disenchant = "Rolled disenchant on %s",
+    Transmog = "Rolled transmog on %s", Pass = "Passed on %s",
+}
+
+function Loot:ShowTagMenu(owner, e)
+    local non = ns.GetModule("non")
+    if not (non and ns.IsEnabled("non") and MenuUtil and MenuUtil.CreateContextMenu) then return end
+    local item = e.link and e.link:match("%[(.-)%]") or "an item"
+    local me = UnitName("player")
+    GameTooltip:Hide()
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle("Naughty or Nice")
+        for _, name in ipairs(e.order) do
+            if not SameName(name, me) then
+                local p = e.players[name]
+                local reason = format(DID[p.choice or "Pass"] or "Rolled on %s", item)
+                local sub = root:CreateButton(ColorName(name, p.class))
+                sub:CreateButton("Mark naughty", function() non:Edit(p.full or ns.ResolveName(name), "naughty", reason) end)
+                sub:CreateButton("Mark nice", function() non:Edit(p.full or ns.ResolveName(name), "nice", reason) end)
+            end
+        end
+    end)
+end
+
 local rows = {}
 local function GetRow(i)
     if rows[i] then return rows[i] end
@@ -436,7 +464,13 @@ local function GetRow(i)
         GameTooltip:Hide()
     end)
     -- Shift-click links the item in chat, Ctrl-click opens the dressing room.
-    r:SetScript("OnClick", function(self)
+    -- Right-click picks a player to mark in Naughty or Nice.
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then
+            if self.entry then Loot:ShowTagMenu(self, self.entry) end
+            return
+        end
         if self.entry and self.entry.link and HandleModifiedItemClick then
             HandleModifiedItemClick(self.entry.link)
         end

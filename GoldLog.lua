@@ -18,6 +18,7 @@ local Gold = ns.RegisterModule("gold", {
             "Right-click the panel: session history for this character (the last 500 sessions: date, time spent, gold start, ending gold, net change)",
             "Hover a session in the history to see its start and end times and every hour's change",
             "Shift + Right-click: end this session, save it to the history and start a new one",
+            "AFK time is left out of gold/hour (see the options). Hover a session in the history to see it",
             "-/+ button: compact or full view",
             "Drag to move; drag the bottom-right corner to resize",
             "A session is saved when you log out; /reload keeps it going",
@@ -81,6 +82,8 @@ local function Signed(copper)
     return Coins(0)
 end
 
+ns.SignedCoins = Signed -- also used by the level splits in XP Rate
+
 local function FormatTime(sec)
     if not sec or sec ~= sec or sec < 0 then return "--" end
     sec = floor(sec)
@@ -100,8 +103,11 @@ local function NewSession()
         startGold = money, gold = money,
         hours = { { money, money } },
         startPending = (money == 0) or nil,
+        afkStart = ns.AfkClock(),
     }
 end
+
+local function SessionAfk(s) return ns.AfkClock() - (s.afkStart or ns.AfkClock()) end
 
 -- Record the current gold, opening a new hour slot when an hour has passed.
 -- The game can briefly report 0 during loading screens and logout. A drop
@@ -141,6 +147,7 @@ local function Archive(s)
     table.insert(hist, 1, {
         date      = s.date or (time() - s.length),
         length    = s.length,
+        afk       = s.afk and s.afk >= 1 and floor(s.afk) or nil,
         startGold = s.startGold,
         endGold   = s.gold or s.startGold,
         hours     = changes,
@@ -153,6 +160,7 @@ local function ResetSession()
     if session then
         Track()
         session.length = GetTime() - session.start
+        session.afk = SessionAfk(session)
         Archive(session)
     end
     NewSession()
@@ -179,22 +187,32 @@ AddRow("spent", "Time spent")
 AddRow("net",   "Net change")
 AddRow("rate",  "Gold/hour")
 
+local hoursY = rowY
+local afkValue, afkLabel = ns.AddRow(full, rowY, "AFK") -- shown only once there is some
+
 local hourHeader = full:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-hourHeader:SetPoint("TOPLEFT", 10, rowY - 6)
 hourHeader:SetText("Hourly changes")
 
 local hourLabels = full:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-hourLabels:SetPoint("TOPLEFT", 10, rowY - 22)
 hourLabels:SetJustifyH("LEFT")
 hourLabels:SetTextColor(0.8, 0.8, 0.8)
 hourLabels:SetSpacing(2)
 
 local hourValues = full:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-hourValues:SetPoint("TOPRIGHT", -10, rowY - 22)
 hourValues:SetJustifyH("RIGHT")
 hourValues:SetSpacing(2)
 
-local HOURS_TOP = -(rowY - 22)
+-- The hourly list moves down a line when the AFK row is showing.
+local hoursTop
+local function PlaceHours(afkShown)
+    local y = hoursY - (afkShown and 14 or 0)
+    if hoursTop == 22 - y then return end
+    hoursTop = 22 - y
+    hourHeader:ClearAllPoints(); hourHeader:SetPoint("TOPLEFT", 10, y - 6)
+    hourLabels:ClearAllPoints(); hourLabels:SetPoint("TOPLEFT", 10, y - 22)
+    hourValues:ClearAllPoints(); hourValues:SetPoint("TOPRIGHT", -10, y - 22)
+end
+PlaceHours(false)
 
 ---------------------------------------------------------------------------
 -- Compact view: current gold / net change
@@ -231,6 +249,8 @@ local function Refresh()
     Track()
     local elapsed = GetTime() - session.start
     local net = session.gold - session.startGold
+    local afk = SessionAfk(session)
+    local played = ns.ui.skipAfk and elapsed - afk or elapsed
 
     if showCompact then
         cGold:SetText(Coins(session.gold))
@@ -245,7 +265,10 @@ local function Refresh()
     rows.spent:SetText(FormatTime(elapsed))
     rows.net:SetText(Signed(net))
     -- At least 60s so the first sale doesn't produce an absurd rate.
-    rows.rate:SetText(Signed(net / max(elapsed, 60) * 3600))
+    rows.rate:SetText(Signed(net / max(played, 60) * 3600))
+    afkValue:SetText(afk >= 1 and FormatTime(afk) or "")
+    afkLabel:SetShown(afk >= 1)
+    PlaceHours(afk >= 1)
 
     -- Most recent hours, newest last.
     local hours = session.hours
@@ -259,7 +282,7 @@ local function Refresh()
     hourValues:SetText(table.concat(values, "\n"))
 
     -- The full view grows by one line per hour; refit the window when it does.
-    local height = floor(HOURS_TOP + hourLabels:GetStringHeight() + 6)
+    local height = floor(hoursTop + hourLabels:GetStringHeight() + 6)
     if height ~= floor(full:GetHeight() + 0.5) then
         full:SetHeight(height)
         ns.FitAll()
@@ -357,6 +380,9 @@ local function ShowEntryTooltip(owner, h)
     GameTooltip:AddDoubleLine("Gold start", Coins(h.startGold), 0.8, 0.8, 0.8, 1, 1, 1)
     GameTooltip:AddDoubleLine(h.current and "Current gold" or "Ending gold", Coins(h.endGold), 0.8, 0.8, 0.8, 1, 1, 1)
     GameTooltip:AddDoubleLine("Time spent", FormatTime(h.length), 0.8, 0.8, 0.8, 1, 1, 1)
+    if h.afk and h.afk >= 1 then
+        GameTooltip:AddDoubleLine("AFK", FormatTime(h.afk), 0.8, 0.8, 0.8, 1, 1, 1)
+    end
     GameTooltip:AddDoubleLine("Net change", Signed(h.endGold - h.startGold), 0.8, 0.8, 0.8, 1, 1, 1)
     if h.hours and #h.hours > 0 then
         GameTooltip:AddLine(" ")
@@ -415,7 +441,7 @@ RefreshLog = function()
         local changes = {}
         for i, h in ipairs(session.hours) do changes[i] = h[2] - h[1] end
         list[1] = {
-            current = true, date = session.date, length = GetTime() - session.start,
+            current = true, date = session.date, length = GetTime() - session.start, afk = SessionAfk(session),
             startGold = session.startGold, endGold = session.gold, hours = changes,
         }
     end
@@ -477,6 +503,7 @@ end
 function Gold:OnDisable()
     if session then
         session.length = GetTime() - session.start
+        session.afk = SessionAfk(session)
         Archive(session)
     end
     session = nil
@@ -508,6 +535,7 @@ events:SetScript("OnEvent", function(_, event, _, isReload)
             -- Keep the session across /reload; GetTime() doesn't reset on reload.
             if isReload and saved and saved.start and saved.start <= GetTime() and saved.hours then
                 session = saved
+                session.afkStart = session.afkStart or ns.AfkClock()
             else
                 -- New login: the last session is finished, so log it.
                 Archive(saved)
@@ -526,6 +554,7 @@ events:SetScript("OnEvent", function(_, event, _, isReload)
         if session then
             -- Keep the last good reading; gold isn't reliable during logout.
             session.length = GetTime() - session.start
+            session.afk = SessionAfk(session)
         end
         cdb.session = session
     end

@@ -1,5 +1,36 @@
 # Field Kit Changelog
 
+## 1.7.0
+
+Two new modules, better leveling info and AFK tracking.
+
+### New: Naughty or Nice
+- Right-click a player to mark them naughty or nice and say why
+- Their tooltip shows the tag, your reason, the date and the zone
+- A face shows on the target frame when you target them, and naughty players play a sound. Choose how often: 30 sec, 1, 2, 5 or 10 min, or off
+- One chat line when a tagged player joins your group
+- Right-click an item in Not My Loot to tag someone who rolled on it
+- The list covers all your characters and is never shared
+- `/non` or `/naughty` (or `/fk non`)
+
+### New: While I'm Here
+- A to-do list that pops up when you reach a city or zone: `/wih sell greens` or `/wih tanaris: accept quest`
+- Items can come back every visit: `/wih every buy arrows`
+- Major cities also remind you about repairs, full bags, low stock (`/wih stock 20 [item]`) and training
+- Never opens in combat, on a flight path or when there is nothing to show
+
+### XP Rate
+- The XP bar shows how far your finished quests will take you
+- Kills to level replaces Gains to level and uses your average kill
+- Level splits: time and gold for each level, compared with your other characters (`/xpr levels`)
+
+### XP Rate and Gold Log
+- AFK time is tracked and left out of XP/hour and gold/hour. Turn this off in the options
+- Hover a session in the history to see its AFK time
+
+### Other
+- A What's new window shows once after an update. `/fk new` opens it again
+
 ## 1.6.1 (2026-12-14)
 
 No changes to how the addon works in game.

@@ -1,6 +1,6 @@
 ## Interface: 16001, 120105
 ## Title: Field Kit
-## Notes: XP Rate, Gold Log and Not My Loot in one pack.
+## Notes: XP Rate, Gold Log, Not My Loot, Naughty or Nice and While I'm Here in one pack.
 ## Author: Biralx
 ## Version: @project-version@
 ## X-Curse-Project-ID: 1873731
@@ -11,3 +11,6 @@ Core.lua
 XPRate.lua
 GoldLog.lua
 NotMyLoot.lua
+NaughtyOrNice.lua
+WhileImHere.lua
+WhatsNew.lua

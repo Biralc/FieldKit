@@ -11,6 +11,110 @@ function ns.Print(prefix, msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99" .. prefix .. "|r: " .. msg)
 end
 
+---------------------------------------------------------------------------
+-- Player names. Forever players have a first name and a surname
+-- ("Jon Doe"); on Retail a full name is "Name-Realm".
+---------------------------------------------------------------------------
+-- The game can hide some values from addons ("secret"). Never use those.
+function ns.IsSecret(v)
+    return issecretvalue and issecretvalue(v) or false
+end
+
+function ns.UsesSurnames()
+    return RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled() or false
+end
+
+-- second: the surname on Forever, the realm (or nil for our own) on Retail.
+function ns.JoinName(first, second)
+    if ns.IsSecret(first) or ns.IsSecret(second) then return nil end
+    if type(first) ~= "string" or first == "" or first == UNKNOWNOBJECT then return nil end
+    if ns.UsesSurnames() then
+        if first:find(" ") or not second or second == "" then return first end
+        return first .. " " .. second
+    end
+    if first:find("-", 1, true) then return first end
+    if not second or second == "" then
+        second = GetNormalizedRealmName and GetNormalizedRealmName() or ""
+    end
+    return second ~= "" and (first .. "-" .. second) or first
+end
+
+-- Full name of a player unit, or nil if it isn't a player or isn't known yet.
+function ns.FullName(unit)
+    if not unit or ns.IsSecret(unit) or not UnitExists(unit) or not UnitIsPlayer(unit) then return nil end
+    return ns.JoinName((UnitNameUnmodified or UnitName)(unit))
+end
+
+function ns.GroupUnits()
+    local units = {}
+    if IsInRaid() then
+        for i = 1, GetNumGroupMembers() do units[i] = "raid" .. i end
+    elseif IsInGroup() then
+        for i = 1, GetNumGroupMembers() - 1 do units[i] = "party" .. i end
+    end
+    return units
+end
+
+-- Turn a name from chat into a full name, using the group when only part of
+-- the name is given. Returns the full name (nil if it can't be sure) and unit.
+function ns.ResolveName(name)
+    if not name or name == "" then return nil end
+    local want, found, foundUnit = name:lower(), nil, nil
+    for _, unit in ipairs(ns.GroupUnits()) do
+        local full = ns.FullName(unit)
+        if full then
+            local low = full:lower()
+            if low == want then return full, unit end
+            if low:match("^[^ %-]+") == want then
+                if found and found ~= full then return nil end -- two people share it
+                found, foundUnit = full, unit
+            end
+        end
+    end
+    if found then return found, foundUnit end
+    if ns.UsesSurnames() and not name:find(" ") then return nil end
+    return ns.JoinName(name)
+end
+
+---------------------------------------------------------------------------
+-- AFK clock, shared by XP Rate and Gold Log so they always agree.
+-- It counts from the moment the game marks you AFK.
+---------------------------------------------------------------------------
+local afkTotal, afkSince = 0, nil
+
+-- Seconds this character has been AFK. Only ever goes up, so the AFK time of
+-- a session is the clock now minus the clock when it started.
+function ns.AfkClock()
+    return afkTotal + (afkSince and GetTime() - afkSince or 0)
+end
+
+-- GetTime() with AFK time taken out: it stands still while you're AFK.
+function ns.ActiveClock()
+    return GetTime() - ns.AfkClock()
+end
+
+local function UpdateAfk()
+    local away = UnitIsAFK("player")
+    if ns.IsSecret(away) then away = false end -- hidden in some dungeons and raids
+    if away and not afkSince then
+        afkSince = GetTime()
+    elseif not away and afkSince then
+        afkTotal, afkSince = ns.AfkClock(), nil
+    end
+end
+
+local afkEvents = CreateFrame("Frame")
+afkEvents:RegisterEvent("PLAYER_FLAGS_CHANGED")
+afkEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+afkEvents:RegisterEvent("PLAYER_LOGOUT")
+afkEvents:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGOUT" then
+        FieldKitCharDB.afkTotal = ns.AfkClock()
+    else
+        UpdateAfk()
+    end
+end)
+
 -- Modules call this when their file loads; settings are attached on ADDON_LOADED.
 function ns.RegisterModule(key, mod)
     mod.key = key
@@ -510,6 +614,7 @@ local FK_COMMANDS = {
     { "/fk help",         "list every Field Kit command" },
     { "/fk split | join", "XP Rate and Gold Log in two windows or one" },
     { "/fk minimap",      "show or hide the minimap button" },
+    { "/fk new",          "show what's new in this version" },
 }
 
 function ns.PrintHelp(mod)
@@ -579,6 +684,8 @@ local OPTIONS = {
     ModuleOption("xp",   "XP Rate"),
     ModuleOption("gold", "Gold Log"),
     ModuleOption("loot", "Not My Loot"),
+    ModuleOption("non",  "Naughty or Nice"),
+    ModuleOption("wih",  "While I'm Here"),
     { header = "XP Rate and Gold Log" },
     CompactOption("xp",   "Compact XP Rate"),
     CompactOption("gold", "Compact Gold Log"),
@@ -592,7 +699,22 @@ local OPTIONS = {
         get = function() return ns.ui.locked end,
         set = function(v) ns.SetLocked(v) end,
     },
+    {
+        label = "Leave AFK time out of rates",
+        get = function() return ns.ui.skipAfk end,
+        set = function(v)
+            ns.ui.skipAfk = v and true or false
+            for _, m in ipairs(ns.displays) do if m.Refresh then m:Refresh() end end
+        end,
+    },
     { header = "Other" },
+    {
+        -- A button that steps through the choices, one per click.
+        choice = true,
+        label = "Naughty sound cooldown",
+        text = function() local m = ns.GetModule("non"); return m and m.CooldownText and m:CooldownText() or "" end,
+        next = function() local m = ns.GetModule("non"); if m and m.NextCooldown then m:NextCooldown() end end,
+    },
     {
         label = "Open Not My Loot when a roll starts",
         get = function() local m = ns.GetModule("loot"); return m and m.db and m.db.autoOpen end,
@@ -608,9 +730,20 @@ local OPTIONS = {
 local optionSets = {}
 
 local function BuildOptions(parent, x, y)
-    local checks = {}
+    local checks, choices = {}, {}
     for _, o in ipairs(OPTIONS) do
-        if o.header then
+        if o.choice then
+            local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            fs:SetPoint("TOPLEFT", x + 4, y - 5)
+            fs:SetText(o.label)
+            local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+            b:SetSize(76, 20)
+            b:SetPoint("TOPLEFT", x + 182, y - 2)
+            b:SetScript("OnClick", function() o.next(); ns.RefreshOptions() end)
+            b.opt = o
+            choices[#choices + 1] = b
+            y = y - 24
+        elseif o.header then
             if #checks > 0 then y = y - 6 end
             local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
             fs:SetPoint("TOPLEFT", x, y)
@@ -659,7 +792,7 @@ local function BuildOptions(parent, x, y)
             y = y - 24
         end
     end
-    local set = { checks = checks, bottom = y }
+    local set = { checks = checks, choices = choices, bottom = y }
     optionSets[#optionSets + 1] = set
     return set
 end
@@ -667,6 +800,7 @@ end
 function ns.RefreshOptions()
     if not ns.ui then return end
     for _, set in ipairs(optionSets) do
+        for _, b in ipairs(set.choices) do b:SetText(b.opt.text()) end
         for _, cb in ipairs(set.checks) do
             cb:SetChecked(cb.opt.get() and true or false)
             if cb.open then
@@ -720,12 +854,20 @@ local function RegisterSettings()
     local cmdTitle = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     cmdTitle:SetPoint("TOPLEFT", 330, -60)
     cmdTitle:SetText("Commands")
-    local cmdText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    cmdText:SetPoint("TOPLEFT", cmdTitle, "BOTTOMLEFT", 0, -8)
-    cmdText:SetWidth(320)
+    local cmdScroll = CreateFrame("ScrollFrame", "FieldKitCommandsScroll", panel, "UIPanelScrollFrameTemplate")
+    cmdScroll:SetPoint("TOPLEFT", cmdTitle, "BOTTOMLEFT", 0, -8)
+    cmdScroll:SetPoint("BOTTOM", panel, "BOTTOM", 0, 10)
+    cmdScroll:SetWidth(310)
+    local cmdBox = CreateFrame("Frame", nil, cmdScroll)
+    cmdBox:SetSize(300, 1)
+    cmdScroll:SetScrollChild(cmdBox)
+    local cmdText = cmdBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cmdText:SetPoint("TOPLEFT")
+    cmdText:SetWidth(300)
     cmdText:SetJustifyH("LEFT")
     cmdText:SetSpacing(2)
     cmdText:SetText(CommandsText())
+    cmdBox:SetHeight(cmdText:GetStringHeight() + 10)
 
     panel:SetScript("OnShow", ns.RefreshOptions)
 
@@ -826,6 +968,7 @@ local UI_DEFAULTS = {
     enabled   = {},
     together  = true,
     locked    = false,
+    skipAfk   = true, -- leave AFK time out of XP/hour and gold/hour
     activeTab = "xp",
     hosts     = {},
     minimap   = { hide = false, angle = 200 },
@@ -837,8 +980,10 @@ loader:RegisterEvent("ADDON_LOADED")
 loader:SetScript("OnEvent", function(self, _, name)
     if name ~= ADDON_NAME then return end
     self:UnregisterEvent("ADDON_LOADED")
+    local firstInstall = FieldKitDB == nil
     FieldKitDB = FieldKitDB or {}
     FieldKitCharDB = FieldKitCharDB or {}
+    afkTotal = FieldKitCharDB.afkTotal or 0
     FieldKitDB.ui = FieldKitDB.ui or {}
     ApplyDefaults(FieldKitDB.ui, UI_DEFAULTS)
     ns.ui = FieldKitDB.ui
@@ -868,6 +1013,7 @@ loader:SetScript("OnEvent", function(self, _, name)
     for _, mod in ipairs(ns.displays) do CreateHost(mod.key) end
     CreateMinimapButton()
     RegisterSettings()
+    if ns.CheckWhatsNew then ns.CheckWhatsNew(firstInstall) end
 end)
 
 SLASH_FIELDKIT1 = "/fk"
@@ -884,6 +1030,8 @@ SlashCmdList.FIELDKIT = function(msg)
         ns.Join(); return
     elseif cmd == "minimap" then
         ns.SetMinimapShown(ns.ui.minimap.hide); return
+    elseif cmd == "new" then
+        ns.ShowWhatsNew(); return
     elseif cmd == "help" then
         ns.PrintHelp()
         for _, mod in ipairs(ns.modules) do ns.PrintHelp(mod) end
